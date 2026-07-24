@@ -111,30 +111,35 @@ with col2:
                  help='Weighting variable specification (base year 2015)', key='ct_weight')
 
 with col3:
-    st.selectbox('Geographical resolution', ('gadm0', 'gadm1'), index=0,
-                 help="gadm0 stands for countries; gadm1 stands for the first administrative level (states, regions, etc.)",
+    st.selectbox('Geographical resolution', ('gadm_world', 'gadm0', 'gadm1'), index=0,
+                 help="gadm_world stands for the whole planet; gadm0 stands for countries; "
+                      "gadm1 stands for the first administrative level (states, regions, etc.)",
                  key='ct_geo_resolution')
 
-country_list = load_country_list()
-country_names = sorted(country_list['COUNTRY'].unique().tolist())
-
-st.selectbox('Country', country_names, key='ct_country', help='Country to visualize')
-
-country_gid0 = country_list.loc[country_list.COUNTRY == st.session_state.ct_country, 'GID_0'].iloc[0]
-
-if st.session_state.ct_geo_resolution == 'gadm1':
-    gadm1_list = load_gadm1_list()
-    region_names = sorted(gadm1_list.loc[gadm1_list.GID_0 == country_gid0, 'NAME_1'].unique().tolist())
-    if not region_names:
-        st.warning('No GADM1 administrative units available for the selected country.')
-        st.stop()
-    region_name = st.selectbox('GADM1 administrative unit', region_names, key=f'ct_region_{country_gid0}',
-                                help='First administrative level unit to visualize')
-    col = gadm1_list.loc[(gadm1_list.GID_0 == country_gid0) & (gadm1_list.NAME_1 == region_name), 'GID_1'].iloc[0]
-    location_label = f"{region_name}, {st.session_state.ct_country}"
+if st.session_state.ct_geo_resolution == 'gadm_world':
+    col = 'world'
+    location_label = 'World'
 else:
-    col = country_gid0
-    location_label = st.session_state.ct_country
+    country_list = load_country_list()
+    country_names = sorted(country_list['COUNTRY'].unique().tolist())
+
+    st.selectbox('Country', country_names, key='ct_country', help='Country to visualize')
+
+    country_gid0 = country_list.loc[country_list.COUNTRY == st.session_state.ct_country, 'GID_0'].iloc[0]
+
+    if st.session_state.ct_geo_resolution == 'gadm1':
+        gadm1_list = load_gadm1_list()
+        region_names = sorted(gadm1_list.loc[gadm1_list.GID_0 == country_gid0, 'NAME_1'].unique().tolist())
+        if not region_names:
+            st.warning('No GADM1 administrative units available for the selected country.')
+            st.stop()
+        region_name = st.selectbox('GADM1 administrative unit', region_names, key=f'ct_region_{country_gid0}',
+                                    help='First administrative level unit to visualize')
+        col = gadm1_list.loc[(gadm1_list.GID_0 == country_gid0) & (gadm1_list.NAME_1 == region_name), 'GID_1'].iloc[0]
+        location_label = f"{region_name}, {st.session_state.ct_country}"
+    else:
+        col = country_gid0
+        location_label = st.session_state.ct_country
 
 st.selectbox('Time window', ('previous month', 'current month', 'last 30 available days'), index=2,
              help='Period of the tracker series to display', key='ct_window')
