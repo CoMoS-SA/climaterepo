@@ -32,7 +32,7 @@ st.markdown("# Welcome to the Weighted Climate Dataset Dashboard!")
 
 """
 ---
-> 🥵 7/24/2026: You can now explore real-time data at world resolution on our Climate Tracker!
+> 🥵 7/27/2026: You can now explore real-time data at world and GADM2 resolution on our Climate Tracker!
 >
 > ⚡️ 7/7/2026: We are introducing the Climate Tracker. Explore (almost) real-time climate data for your country and its subnational units, and compare them with historical data!
 >
