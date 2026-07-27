@@ -15,7 +15,7 @@ if "ct_initialized" not in st.session_state:
     st.session_state['ct_initialized'] = True
     st.session_state['ct_variable'] = 'avg. temperature'
     st.session_state['ct_weight'] = 'population density'
-    st.session_state['ct_geo_resolution'] = 'gadm0'
+    st.session_state['ct_geo_resolution'] = 'gadm_world'
     st.session_state['ct_country'] = 'United States'
     st.session_state['ct_window'] = 'last 30 available days'
 
@@ -143,15 +143,15 @@ st.warning("This is an experimental feature. Near-real-time values are provision
 col1, col2, col3 = st.columns(3)
 
 with col1:
-    st.selectbox('Climate variable', tuple(VARIABLE_MAP.keys()), index=0,
+    st.selectbox('Climate variable', tuple(VARIABLE_MAP.keys()),
                  help='Measured climate variable of interest', key='ct_variable')
 
 with col2:
-    st.selectbox('Weighting variable', tuple(WEIGHT_MAP.keys()), index=0,
+    st.selectbox('Weighting variable', tuple(WEIGHT_MAP.keys()),
                  help='Weighting variable specification (base year 2015)', key='ct_weight')
 
 with col3:
-    st.selectbox('Geographical resolution', ('gadm_world', 'gadm0', 'gadm1', 'gadm2'), index=0,
+    st.selectbox('Geographical resolution', ('gadm_world', 'gadm0', 'gadm1', 'gadm2'),
                  help="gadm_world stands for the whole planet; gadm0 stands for countries; "
                       "gadm1 stands for the first administrative level (states, regions, etc.); "
                       "gadm2 stands for the second administrative level (counties, districts, etc.) and is only "
@@ -206,7 +206,7 @@ else:
         col = country_gid0
         location_label = st.session_state.ct_country
 
-st.selectbox('Time window', ('previous month', 'current month', 'last 30 available days'), index=2,
+st.selectbox('Time window', ('previous month', 'current month', 'last 30 available days'),
              help='Period of the tracker series to display', key='ct_window')
 
 # --------------------- #
