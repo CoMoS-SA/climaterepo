@@ -60,6 +60,11 @@ def _connect_duckdb():
     db.sql("SET s3_endpoint='storage.googleapis.com'")
     db.sql("SET s3_access_key_id=" + st.secrets['duckdb']['id'])
     db.sql("SET s3_secret_access_key=" + st.secrets['duckdb']['password'])
+    # Cache parsed parquet footers and HTTP file metadata across queries. The gadm2 files have
+    # ~12,000 columns, so their footer is expensive to fetch/parse; without this, that cost is
+    # paid again on every single-column query against the same file (e.g. switching counties).
+    db.sql("SET enable_object_cache=true")
+    db.sql("SET enable_http_metadata_cache=true")
 
 @st.cache_data(ttl=180, show_spinner="Fetching tracker data...")
 def load_tracker_series(geo_resolution, variable, weight, weight_year, col):
@@ -83,14 +88,19 @@ def load_historical_series(geo_resolution, variable, weight, weight_year, col):
 # (one row per calendar day, no per-year breakdown) rather than a full daily panel.
 GADM2_QUANTILE_FILES = {'p05': 'q05', 'p25': 'q25', 'p50': 'median', 'p75': 'q75', 'p95': 'q95'}
 
-@st.cache_data(ttl=180, show_spinner="Fetching gadm2 country coverage...")
+# gadm2 tracker data is only available for the USA and European countries (excluding Russia).
+# Hardcoded rather than discovered via DESCRIBE on the ~12,000-column gadm2 file: that file's
+# footer is expensive to fetch/parse over the network purely to list countries.
+GADM2_COUNTRIES = [
+    'ALB', 'AUT', 'BEL', 'BGR', 'BIH', 'BLR', 'CHE', 'CZE', 'DEU', 'DNK', 'ESP', 'EST',
+    'FIN', 'FRA', 'GBR', 'GRC', 'HRV', 'HUN', 'IRL', 'ISL', 'ITA', 'LTU', 'LUX', 'LVA',
+    'MLT', 'NLD', 'NOR', 'POL', 'PRT', 'ROU', 'SRB', 'SVK', 'SVN', 'SWE', 'UKR', 'USA',
+]
+
+@st.cache_data(ttl=180, show_spinner="Fetching country names...")
 def load_gadm2_countries():
-    _connect_duckdb()
-    file = "s3://climatedata_bucket/tracker/tracker_gadm2_era_tmp_pop_2015_daily.parquet"
-    cols = db.sql(f"DESCRIBE SELECT * FROM '{file}'").df()['column_name'].tolist()
-    gid0_codes = sorted({c.split('_')[0] for c in cols if c != 'Date'})
     country_list = load_country_list()
-    return country_list[country_list.GID_0.isin(gid0_codes)]
+    return country_list[country_list.GID_0.isin(GADM2_COUNTRIES)]
 
 @st.cache_data(ttl=180, show_spinner="Fetching gadm2 historical reference...")
 def load_gadm2_historical_quantiles(variable, weight, weight_year, col):
