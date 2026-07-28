@@ -16,7 +16,6 @@ if "ct_initialized" not in st.session_state:
     st.session_state['ct_variable'] = 'avg. temperature'
     st.session_state['ct_weight'] = 'population density'
     st.session_state['ct_geo_resolution'] = 'gadm_world'
-    st.session_state['ct_country'] = 'United States'
     st.session_state['ct_window'] = 'last 30 available days'
 
 # ------------ #
@@ -168,7 +167,18 @@ else:
         country_list = load_country_list()
     country_names = sorted(country_list['COUNTRY'].unique().tolist())
 
-    st.selectbox('Country', country_names, key='ct_country', help='Country to visualize')
+    # This selectbox is only rendered conditionally (hidden entirely in gadm_world mode), so its
+    # session_state value can predate its first real mount. Rather than rely on Streamlit's
+    # implicit "reuse session_state if already set" behavior (which only kicks in after the
+    # widget has actually mounted once and otherwise silently falls back to displaying the first
+    # option), compute the index explicitly so the displayed value always matches what the rest
+    # of the page computes from st.session_state.ct_country.
+    preferred_country = st.session_state.get('ct_country', 'United States')
+    if preferred_country not in country_names:
+        preferred_country = 'United States' if 'United States' in country_names else country_names[0]
+    country_index = country_names.index(preferred_country)
+
+    st.selectbox('Country', country_names, index=country_index, key='ct_country', help='Country to visualize')
 
     country_gid0 = country_list.loc[country_list.COUNTRY == st.session_state.ct_country, 'GID_0'].iloc[0]
 
