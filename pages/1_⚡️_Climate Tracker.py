@@ -2,10 +2,19 @@
 # Climate Tracker tab   #
 # -------------------- #
 
+import threading
+
 import streamlit as st
 import pandas as pd
 import duckdb as db
 import plotly.graph_objects as go
+
+# A single DuckDB connection is reused across reruns/sessions (see _connect_duckdb) so that its
+# parquet metadata cache stays warm, but DuckDB connections aren't safe for concurrent use from
+# multiple threads. Streamlit can run more than one script rerun concurrently (e.g. two users, or
+# even the same user clicking again before the previous rerun finished), so every query against
+# this shared connection is serialized through this lock to avoid corrupting/hanging it.
+_DUCKDB_LOCK = threading.Lock()
 
 # --------------------- #
 # Initial Session State #
@@ -53,33 +62,49 @@ def load_gadm2_list():
     units['GID_2'] = units['GID_2'].apply(lambda x: str(x).replace(".", "_"))
     return units
 
-def _connect_duckdb():
-    db.sql('INSTALL httpfs')
-    db.sql('LOAD httpfs')
-    db.sql("SET s3_endpoint='storage.googleapis.com'")
-    db.sql("SET s3_access_key_id=" + st.secrets['duckdb']['id'])
-    db.sql("SET s3_secret_access_key=" + st.secrets['duckdb']['password'])
-    # Cache parsed parquet footers and HTTP file metadata across queries. The gadm2 files have
-    # ~12,000 columns, so their footer is expensive to fetch/parse; without this, that cost is
-    # paid again on every single-column query against the same file (e.g. switching counties).
-    db.sql("SET enable_object_cache=true")
-    db.sql("SET enable_http_metadata_cache=true")
+def _today_str():
+    return pd.Timestamp.today().strftime('%Y-%m-%d')
 
-@st.cache_data(ttl=180, show_spinner="Fetching tracker data...")
-def load_tracker_series(geo_resolution, variable, weight, weight_year, col):
-    _connect_duckdb()
+@st.cache_resource(show_spinner=False)
+def _get_duckdb_connection(cache_date):
+    con = db.connect()
+    con.sql('INSTALL httpfs')
+    con.sql('LOAD httpfs')
+    con.sql("SET s3_endpoint='storage.googleapis.com'")
+    con.sql("SET s3_access_key_id=" + st.secrets['duckdb']['id'])
+    con.sql("SET s3_secret_access_key=" + st.secrets['duckdb']['password'])
+    # Cache parsed parquet footers and HTTP file metadata within a single day. The gadm2 files
+    # have ~12,000 columns, so their footer is expensive to fetch/parse; without this, that cost
+    # is paid again on every single-column query against the same file (e.g. switching counties).
+    con.sql("SET enable_object_cache=true")
+    con.sql("SET enable_http_metadata_cache=true")
+    return con
+
+def _connect_duckdb():
+    # Keyed by calendar date, so a brand new connection (and therefore a fresh, empty parquet
+    # metadata cache) is created once per day, matching the tracker data's own daily update
+    # cadence. Without this, the object/HTTP metadata cache above could keep serving a stale
+    # parquet footer for as long as the server process stays warm, even after the daily upload
+    # pipeline overwrites the file at the same path.
+    return _get_duckdb_connection(_today_str())
+
+@st.cache_data(ttl=86400, show_spinner="Fetching tracker data...")
+def load_tracker_series(cache_date, geo_resolution, variable, weight, weight_year, col):
     file = f"s3://climatedata_bucket/tracker/tracker_{geo_resolution}_era_{variable}_{weight}_{weight_year}_daily.parquet"
     query = f'SELECT Date, "{col}" AS value FROM \'{file}\' ORDER BY Date'
-    data = db.query(query).fetch_arrow_table().to_pandas()
+    with _DUCKDB_LOCK:
+        con = _connect_duckdb()
+        data = con.sql(query).fetch_arrow_table().to_pandas()
     data['Date'] = pd.to_datetime(data['Date'].str.lstrip('X'), format='%Y%m%d')
     return data
 
-@st.cache_data(ttl=180, show_spinner="Fetching historical reference...")
-def load_historical_series(geo_resolution, variable, weight, weight_year, col):
-    _connect_duckdb()
+@st.cache_data(ttl=86400, show_spinner="Fetching historical reference...")
+def load_historical_series(cache_date, geo_resolution, variable, weight, weight_year, col):
     file = f"s3://climatedata_bucket/{geo_resolution}_era_{variable}_{weight}_{weight_year}_daily.parquet"
     query = f'SELECT Date, "{col}" AS value FROM \'{file}\' ORDER BY Date'
-    data = db.query(query).fetch_arrow_table().to_pandas()
+    with _DUCKDB_LOCK:
+        con = _connect_duckdb()
+        data = con.sql(query).fetch_arrow_table().to_pandas()
     data['Date'] = pd.to_datetime(data['Date'].str.lstrip('X'), format='%Y%m%d')
     return data
 
@@ -101,15 +126,16 @@ def load_gadm2_countries():
     country_list = load_country_list()
     return country_list[country_list.GID_0.isin(GADM2_COUNTRIES)]
 
-@st.cache_data(ttl=180, show_spinner="Fetching gadm2 historical reference...")
-def load_gadm2_historical_quantiles(variable, weight, weight_year, col):
-    _connect_duckdb()
+@st.cache_data(ttl=86400, show_spinner="Fetching gadm2 historical reference...")
+def load_gadm2_historical_quantiles(cache_date, variable, weight, weight_year, col):
     quantiles = {}
-    for suffix, label in GADM2_QUANTILE_FILES.items():
-        file = (f"s3://climatedata_bucket/tracker/gadm2_summary_gadm2_{suffix}_era_"
-                f"{variable}_{weight}_{weight_year}_daily.parquet")
-        query = f'SELECT mmdd, "{col}" AS value FROM \'{file}\' ORDER BY mmdd'
-        quantiles[label] = db.query(query).fetch_arrow_table().to_pandas().set_index('mmdd')['value']
+    with _DUCKDB_LOCK:
+        con = _connect_duckdb()
+        for suffix, label in GADM2_QUANTILE_FILES.items():
+            file = (f"s3://climatedata_bucket/tracker/gadm2_summary_gadm2_{suffix}_era_"
+                    f"{variable}_{weight}_{weight_year}_daily.parquet")
+            query = f'SELECT mmdd, "{col}" AS value FROM \'{file}\' ORDER BY mmdd'
+            quantiles[label] = con.sql(query).fetch_arrow_table().to_pandas().set_index('mmdd')['value']
     return pd.DataFrame(quantiles)
 
 # ------------- #
@@ -231,10 +257,11 @@ weight, weight_year = WEIGHT_MAP[st.session_state.ct_weight]
 # --------- #
 
 is_gadm2 = st.session_state.ct_geo_resolution == 'gadm2'
+cache_date = _today_str()
 
-tracker = load_tracker_series(st.session_state.ct_geo_resolution, variable, weight, weight_year, col)
+tracker = load_tracker_series(cache_date, st.session_state.ct_geo_resolution, variable, weight, weight_year, col)
 if not is_gadm2:
-    historical = load_historical_series(st.session_state.ct_geo_resolution, variable, weight, weight_year, col)
+    historical = load_historical_series(cache_date, st.session_state.ct_geo_resolution, variable, weight, weight_year, col)
 
 # Determine the full date axis for the selected time window.
 # For "current"/"previous month" the axis spans the whole calendar month, so the
@@ -263,7 +290,7 @@ if available.empty:
 
 if is_gadm2:
     # Precomputed climatological percentiles (one row per calendar day, no per-year breakdown)
-    hist_quantiles = load_gadm2_historical_quantiles(variable, weight, weight_year, col)
+    hist_quantiles = load_gadm2_historical_quantiles(cache_date, variable, weight, weight_year, col)
 else:
     historical['month_day'] = historical.Date.dt.strftime('%m-%d')
     hist_quantiles = historical.groupby('month_day')['value'].quantile([0.05, 0.25, 0.5, 0.75, 0.95]).unstack()
