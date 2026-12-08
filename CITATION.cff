@@ -1,0 +1,52 @@
+cff-version: 1.2.0
+message: "If you use the Weighted Climate Dataset, please cite the data paper below."
+title: "The Weighted Climate Dataset"
+abstract: "Pre-processed climate indicators (temperature, precipitation, drought, wind gusts) for the world, countries, regions and districts, weighted by population, night-time lights or cropland, with the code that builds them and an interactive dashboard."
+version: 1.0.0
+date-released: 2026-12-08
+license: MIT
+repository-code: "https://github.com/CoMoS-SA/climaterepo"
+url: "https://weightedclimatedata.streamlit.app/"
+type: software
+authors:
+  - family-names: Gortan
+    given-names: Marco
+  - family-names: Testa
+    given-names: Lorenzo
+  - family-names: Fagiolo
+    given-names: Giorgio
+    affiliation: Sant'Anna School of Advanced Studies
+  - family-names: Lamperti
+    given-names: Francesco
+    affiliation: Sant'Anna School of Advanced Studies
+identifiers:
+  - type: doi
+    value: 10.6084/m9.figshare.c.6973998.v1
+    description: "Archived dataset (Figshare, CC0)"
+  - type: doi
+    value: 10.1038/s41597-024-03304-1
+    description: "Data paper (Scientific Data, 2024)"
+keywords:
+  - climate data
+  - climate economics
+  - population weighting
+  - night-time lights
+  - GADM
+  - NUTS
+preferred-citation:
+  type: article
+  title: "A unified dataset for pre-processed climate indicators weighted by gridded economic activity"
+  authors:
+    - family-names: Gortan
+      given-names: Marco
+    - family-names: Testa
+      given-names: Lorenzo
+    - family-names: Fagiolo
+      given-names: Giorgio
+    - family-names: Lamperti
+      given-names: Francesco
+  journal: "Scientific Data"
+  volume: 11
+  start: 533
+  year: 2024
+  doi: "10.1038/s41597-024-03304-1"
